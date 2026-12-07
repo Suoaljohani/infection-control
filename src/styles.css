@@ -480,3 +480,88 @@ h2.sec small { font-weight: 400; color: var(--ink-3); font-size: 13px; }
   .glass.strong.auth-card { padding: 26px 22px 22px; background: rgba(255,255,255,.93); }
   .auth-card img.logo { width: 150px; }
 }
+
+/* ───────────── Round runner — card mode (one question at a time) ───────────── */
+.note-in { margin-inline-start: 38px; }
+@media (max-width: 640px) { .note-in { margin-inline-start: 0; } }
+
+.fx { max-width: 760px; min-width: 0; margin: 0 auto; overflow-x: clip; overflow-clip-margin: 30px; display: flex; flex-direction: column; gap: 12px; }
+.fx-top { display: flex; align-items: center; gap: 6px; }
+.fx-sec { flex: 1; min-width: 0; }
+.fx-sec b { display: block; font-size: 15px; color: var(--navy); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-sec small { font-size: 11.5px; color: var(--ink-3); }
+.fx-top .btn.icon.on { background: var(--navy); color: #fff; }
+
+/* item map: one bar per question, coloured by its answer; tap to jump */
+.fx-track { display: flex; align-items: center; gap: 3px; padding: 2px 0; }
+.fx-track button { flex: 1 1 0; min-width: 3px; height: 22px; padding: 0; display: grid; align-items: center; }
+.fx-track button::before { content: ''; height: 6px; border-radius: 4px; background: rgba(40,58,131,.13); transition: background .25s, height .25s, box-shadow .25s; }
+.fx-track button.sec { margin-inline-start: 6px; }
+.fx-track button.yes::before { background: var(--good); }
+.fx-track button.no::before { background: var(--bad); }
+.fx-track button.na::before { background: var(--na); }
+.fx-track button.cur::before { height: 12px; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--c, var(--blue)); }
+.fx-track button.end { flex: none; width: 26px; height: 26px; margin-inline-start: 6px; border-radius: 9px; color: var(--ink-3); background: rgba(40,58,131,.07); place-items: center; }
+.fx-track button.end::before { display: none; }
+.fx-track button.end svg { width: 14px; height: 14px; }
+.fx-track button.end.cur { background: var(--navy); color: #fff; }
+
+.fx-card { padding: 24px 22px; border-radius: var(--r-xl); animation: fxNext .34s var(--ease) both; }
+.fx-card.prev { animation-name: fxPrev; }
+@keyframes fxNext { from { opacity: 0; transform: translate3d(-34px, 0, 0); } }
+@keyframes fxPrev { from { opacity: 0; transform: translate3d(34px, 0, 0); } }
+.fxi { display: grid; gap: 12px; }
+.fx-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fx-n { font-size: 12.5px; color: var(--ink-3); margin-inline-end: auto; }
+.fx-n b { color: var(--c, var(--blue)); font-size: 15px; }
+.fx-q { margin: 2px 0 0; font-size: 21px; line-height: 1.8; font-weight: 700; color: var(--ink); }
+.fx-en { margin: -4px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-3); text-align: right; }
+.fxi .nc, .fxi .note-in { margin-inline-start: 0; }
+.fx-note { justify-self: start; cursor: pointer; height: 30px; padding: 0 12px; font-size: 12.5px; }
+
+/* answer dock: thumb reach */
+.fx-dock { position: sticky; bottom: 14px; z-index: 15; padding: 10px; display: grid; gap: 10px; border-radius: 26px; }
+.glass.strong.fx-dock { background: rgba(255,255,255,.94); }
+.fx-ans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.fx-ans button { height: 74px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-weight: 700; font-size: 14px;
+  border: 1.5px solid transparent; transition: transform .15s var(--ease), background .2s, color .2s, box-shadow .2s; }
+.fx-ans button svg { width: 26px; height: 26px; stroke-width: 2.4; }
+.fx-ans button:active { transform: scale(.95); }
+.fx-ans .yes { color: var(--good); background: var(--good-bg); }
+.fx-ans .no { color: var(--bad); background: var(--bad-bg); }
+.fx-ans .na { color: var(--na); background: var(--na-bg); }
+.fx-ans .yes.on { background: var(--good); color: #fff; box-shadow: 0 12px 22px -10px rgba(14,159,118,.9); }
+.fx-ans .no.on { background: var(--bad); color: #fff; box-shadow: 0 12px 22px -10px rgba(217,67,79,.9); }
+.fx-ans .na.on { background: var(--na); color: #fff; box-shadow: 0 12px 22px -10px rgba(124,136,166,.9); }
+.fx-nav { display: flex; align-items: center; gap: 8px; }
+.fx-nav .cnt { flex: 1; text-align: center; font-weight: 700; color: var(--ink-2); font-size: 14px; }
+
+/* summary card */
+.fx-sum { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; text-align: center; padding: 6px 0; }
+.fx-sum h2 { margin: 0; font-size: 19px; color: var(--navy); }
+.fx-sum .statgrid { width: 100%; grid-template-columns: repeat(3, 1fr); }
+.fx-left { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: start; }
+.fx-left > button { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(40,58,131,.05); text-align: start; font-size: 13.5px; transition: background .2s; }
+.fx-left > button:hover { background: rgba(43,170,226,.12); }
+.fx-left > button .num { width: 26px; height: 26px; border-radius: 9px; display: grid; place-items: center; background: #fff; font-size: 12px; font-weight: 700; flex: none; }
+.fx-left > button .tx { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-left > button svg { color: var(--ink-3); flex: none; }
+.fx-finish { width: 100%; height: 54px; font-size: 16px; }
+
+/* phones: the round takes the whole screen (no app bars) */
+@media (max-width: 920px) {
+  body.run-focus .topbar, body.run-focus .tabbar { display: none; }
+  body.run-focus .main { padding-top: calc(8px + env(safe-area-inset-top, 0px)); padding-bottom: 16px; }
+  body.run-focus .runhead { top: calc(6px + env(safe-area-inset-top, 0px)); margin-bottom: 10px; }
+  body.run-focus .runhead .progress { display: none; }
+  .fx { min-height: calc(100dvh - 110px); }
+  .fx-dock { margin-top: auto; }
+  .fx-dock { bottom: calc(8px + var(--safe-b)); }
+}
+@media (max-width: 640px) {
+  .fx-card { padding: 20px 16px; }
+  .fx-q { font-size: 18px; }
+  .fx-ans button { height: 70px; font-size: 13.5px; }
+  .fx-top .btn.sm:not(.icon) { padding-inline: 10px; font-size: 12.5px; }
+}
+@media (prefers-reduced-motion: reduce) { .fx-card { animation: none; } }
