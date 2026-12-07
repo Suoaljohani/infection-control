@@ -1,0 +1,89 @@
+import { useState } from 'react';
+import { Eye, EyeOff, KeyRound, LogIn } from 'lucide-react';
+import { useStore, go } from '../lib/store.jsx';
+import { useToast } from '../components/ui.jsx';
+import logo from '../assets/logo.svg';
+
+export default function Login() {
+  const { login, users, settings } = useStore();
+  const [u, setU] = useState('');
+  const [p, setP] = useState('');
+  const [show, setShow] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [err, setErr] = useState('');
+  const firstRun = users.length === 1 && users[0].mustChange;
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (!login(u, p, remember)) setErr('اسم المستخدم أو كلمة المرور غير صحيحة');
+  };
+  return (
+    <div className="login">
+      <div className="glass strong card" style={{ animation: 'pop .6s cubic-bezier(.22,.9,.3,1) both' }}>
+        <img className="logo" src={logo} alt={settings.hospitalAr} />
+        <h1>نظام جولات مكافحة العدوى</h1>
+        <p className="sub">{settings.deptAr} · Infection Prevention &amp; Control Rounds</p>
+        <form onSubmit={submit}>
+          <label className="field"><span>اسم المستخدم</span>
+            <input className="input en" style={{ textAlign: 'right' }} value={u} onChange={(e) => { setU(e.target.value); setErr(''); }} autoComplete="username" autoCapitalize="none" required />
+          </label>
+          <label className="field"><span>كلمة المرور</span>
+            <div style={{ position: 'relative' }}>
+              <input className="input" type={show ? 'text' : 'password'} value={p} onChange={(e) => { setP(e.target.value); setErr(''); }} autoComplete="current-password" required />
+              <button type="button" className="btn ghost icon sm" style={{ position: 'absolute', left: 4, top: 5 }} onClick={() => setShow(!show)} aria-label="إظهار كلمة المرور">{show ? <EyeOff /> : <Eye />}</button>
+            </div>
+          </label>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> تذكرني على هذا الجهاز
+          </label>
+          {err && <div className="err">{err}</div>}
+          <button className="btn primary" style={{ height: 48, marginTop: 4 }}><LogIn />دخول</button>
+        </form>
+        {firstRun && <div className="first">التشغيل الأول: اسم المستخدم <b className="en">admin</b> وكلمة المرور <b className="en">admin</b> — سيُطلب تغييرها فوراً.</div>}
+      </div>
+    </div>
+  );
+}
+
+export function ChangePassword({ forced }) {
+  const { user, updateUser, checkPassword, logout } = useStore();
+  const toast = useToast();
+  const [name, setName] = useState(user.name);
+  const [cur, setCur] = useState('');
+  const [p1, setP1] = useState('');
+  const [p2, setP2] = useState('');
+  const [err, setErr] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!forced && !checkPassword(user.id, cur)) return setErr('كلمة المرور الحالية غير صحيحة');
+    if (p1.length < 6) return setErr('كلمة المرور يجب ألا تقل عن 6 أحرف');
+    if (p1 !== p2) return setErr('كلمتا المرور غير متطابقتين');
+    await updateUser(user.id, { name: name.trim() || user.name, password: p1, mustChange: false });
+    toast('تم تحديث بيانات الحساب');
+    if (!forced) go('/');
+  };
+  const body = (
+    <form onSubmit={submit} style={{ display: 'grid', gap: 12, textAlign: 'start' }}>
+      <label className="field"><span>الاسم الظاهر في التقارير</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} required /></label>
+      {!forced && <label className="field"><span>كلمة المرور الحالية</span><input className="input" type="password" value={cur} onChange={(e) => setCur(e.target.value)} required /></label>}
+      <label className="field"><span>كلمة المرور الجديدة</span><input className="input" type="password" value={p1} onChange={(e) => { setP1(e.target.value); setErr(''); }} required autoComplete="new-password" /></label>
+      <label className="field"><span>تأكيد كلمة المرور</span><input className="input" type="password" value={p2} onChange={(e) => { setP2(e.target.value); setErr(''); }} required autoComplete="new-password" /></label>
+      {err && <div className="err" style={{ color: 'var(--bad)', fontWeight: 700, fontSize: 13 }}>{err}</div>}
+      <div className="btn-row" style={{ justifyContent: 'space-between' }}>
+        <button className="btn primary"><KeyRound />حفظ</button>
+        <button type="button" className="btn ghost" onClick={logout}>تسجيل الخروج</button>
+      </div>
+    </form>
+  );
+  if (forced) return (
+    <div className="login"><div className="glass strong card">
+      <h1>مرحباً بك 👋</h1><p className="sub">لحماية النظام، عيّن اسمك وكلمة مرور جديدة قبل المتابعة.</p>{body}
+    </div></div>
+  );
+  return (
+    <div className="page">
+      <div className="ph"><div className="t"><span className="eyebrow">الحساب</span><h1>{user.name}</h1><p>اسم المستخدم: <span className="en">{user.username}</span> · {user.role === 'admin' ? 'مدير النظام' : 'مدقق'}</p></div></div>
+      <div className="glass pad" style={{ maxWidth: 520 }}>{body}</div>
+    </div>
+  );
+}
