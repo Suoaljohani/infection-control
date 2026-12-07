@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Eye, EyeOff, KeyRound, LogIn } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, LogIn, ShieldCheck, FileSpreadsheet, RefreshCw } from 'lucide-react';
 import { useStore, go } from '../lib/store.jsx';
 import { useToast } from '../components/ui.jsx';
 import logo from '../assets/logo.svg';
+import scene from '../assets/bg-scene.jpg';
 
 export default function Login() {
-  const { login, users, settings } = useStore();
+  const { login, users, settings, mode } = useStore();
   const [u, setU] = useState('');
   const [p, setP] = useState('');
   const [show, setShow] = useState(false);
@@ -22,29 +23,46 @@ export default function Login() {
     finally { setBusy(false); }
   };
   return (
-    <div className="login">
-      <div className="glass strong card" style={{ animation: 'pop .6s cubic-bezier(.22,.9,.3,1) both' }}>
-        <img className="logo" src={logo} alt={settings.hospitalAr} />
-        <h1>نظام جولات مكافحة العدوى</h1>
-        <p className="sub">{settings.deptAr} · Infection Prevention &amp; Control Rounds</p>
-        <form onSubmit={submit}>
-          <label className="field"><span>اسم المستخدم</span>
-            <input className="input en" style={{ textAlign: 'right' }} value={u} onChange={(e) => { setU(e.target.value); setErr(''); }} autoComplete="username" autoCapitalize="none" required />
-          </label>
-          <label className="field"><span>كلمة المرور</span>
-            <div style={{ position: 'relative' }}>
-              <input className="input" type={show ? 'text' : 'password'} value={p} onChange={(e) => { setP(e.target.value); setErr(''); }} autoComplete="current-password" required />
-              <button type="button" className="btn ghost icon sm" style={{ position: 'absolute', left: 4, top: 5 }} onClick={() => setShow(!show)} aria-label="إظهار كلمة المرور">{show ? <EyeOff /> : <Eye />}</button>
-            </div>
-          </label>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
-            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> تذكرني على هذا الجهاز
-          </label>
-          {err && <div className="err">{err}</div>}
-          <button className="btn primary" style={{ height: 48, marginTop: 4 }} disabled={busy}><LogIn className={busy ? 'spin' : ''} />{busy ? 'جارٍ الدخول…' : 'دخول'}</button>
-        </form>
-        {firstRun && <div className="first">التشغيل الأول: اسم المستخدم <b className="en">admin</b> وكلمة المرور <b className="en">admin</b> — سيُطلب تغييرها فوراً.</div>}
-      </div>
+    <div className="auth">
+      <section className="auth-form">
+        <div className="glass strong card auth-card">
+          <img className="logo" src={logo} alt={settings.hospitalAr} />
+          <h1>نظام جولات مكافحة العدوى</h1>
+          <p className="sub">{settings.deptAr}<span className="en">Infection Prevention &amp; Control Rounds</span></p>
+          <form onSubmit={submit}>
+            <label className="field"><span>اسم المستخدم</span>
+              <input className="input en" style={{ textAlign: 'right' }} value={u} onChange={(e) => { setU(e.target.value); setErr(''); }} autoComplete="username" autoCapitalize="none" required />
+            </label>
+            <label className="field"><span>كلمة المرور</span>
+              <div style={{ position: 'relative' }}>
+                <input className="input" type={show ? 'text' : 'password'} value={p} onChange={(e) => { setP(e.target.value); setErr(''); }} autoComplete="current-password" required />
+                <button type="button" className="btn ghost icon sm" style={{ position: 'absolute', left: 4, top: 5 }} onClick={() => setShow(!show)} aria-label="إظهار كلمة المرور">{show ? <EyeOff /> : <Eye />}</button>
+              </div>
+            </label>
+            <label className="remember">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> تذكرني على هذا الجهاز
+            </label>
+            {err && <div className="err" role="alert">{err}</div>}
+            <button className="btn primary" style={{ height: 50, marginTop: 4 }} disabled={busy}><LogIn className={busy ? 'spin' : ''} />{busy ? 'جارٍ الدخول…' : 'دخول'}</button>
+          </form>
+          {firstRun && <div className="first">التشغيل الأول: اسم المستخدم <b className="en">admin</b> وكلمة المرور <b className="en">admin</b> — سيُطلب تغييرها فوراً.</div>}
+        </div>
+        <p className="auth-foot">{settings.hospitalAr} · {settings.clusterAr}</p>
+      </section>
+
+      <aside className="auth-visual" aria-hidden="true">
+        <img src={scene} alt="" />
+        <div className="auth-cap">
+          <span className="en">Infection Prevention &amp; Control</span>
+          <h2>الوقاية من العدوى ومكافحتها</h2>
+          <p>جولات تدقيق ميدانية وفق الدليل الوطني لمدققي مكافحة العدوى — وزارة الصحة</p>
+          <ul>
+            <li><ShieldCheck />قوائم تدقيق معتمدة</li>
+            <li><FileSpreadsheet />تقارير PDF و Excel</li>
+            <li><RefreshCw />{mode === 'server' ? 'مزامنة فورية بين الأجهزة' : 'يعمل دون اتصال'}</li>
+          </ul>
+        </div>
+      </aside>
     </div>
   );
 }
