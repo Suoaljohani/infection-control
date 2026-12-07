@@ -610,3 +610,15 @@ export const DEFAULT_DEPARTMENTS = [
 ].map((name, i) => ({ id: `d${i + 1}`, name, active: true }));
 
 export { uid };
+
+// Facility details and scoring thresholds shown in reports (editable by admins).
+export const DEFAULT_SETTINGS = {
+  hospitalAr: 'مستشفى الحديثة العام',
+  hospitalEn: 'Alhadithah General Hospital',
+  clusterAr: 'تجمع الجوف الصحي',
+  deptAr: 'إدارة مكافحة العدوى',
+  thresholdGood: 90,
+  thresholdWarn: 75,
+  showEnglish: true,
+  requireSignature: false,
+};

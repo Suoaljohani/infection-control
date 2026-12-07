@@ -415,3 +415,7 @@ h2.sec small { font-weight: 400; color: var(--ink-3); font-size: 13px; }
   .runhead .t b { white-space: normal; font-size: 14.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .runhead .ring { width: 50px !important; height: 50px !important; }
 }
+
+/* server mode: connection lost banner */
+.offline { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; font-size: 13px; font-weight: 700; color: #7a4b00; background: rgba(255, 236, 200, .85); border: 1px solid rgba(214, 150, 40, .35); }
+.offline svg { flex: none; }

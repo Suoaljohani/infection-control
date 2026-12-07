@@ -13,9 +13,13 @@ export default function Login() {
   const [err, setErr] = useState('');
   const firstRun = users.length === 1 && users[0].mustChange;
 
-  const submit = (e) => {
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
     e.preventDefault();
-    if (!login(u, p, remember)) setErr('اسم المستخدم أو كلمة المرور غير صحيحة');
+    setBusy(true);
+    try { if (!(await login(u, p, remember))) setErr('اسم المستخدم أو كلمة المرور غير صحيحة'); }
+    catch (x) { setErr(x.message); }
+    finally { setBusy(false); }
   };
   return (
     <div className="login">
@@ -37,7 +41,7 @@ export default function Login() {
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> تذكرني على هذا الجهاز
           </label>
           {err && <div className="err">{err}</div>}
-          <button className="btn primary" style={{ height: 48, marginTop: 4 }}><LogIn />دخول</button>
+          <button className="btn primary" style={{ height: 48, marginTop: 4 }} disabled={busy}><LogIn className={busy ? 'spin' : ''} />{busy ? 'جارٍ الدخول…' : 'دخول'}</button>
         </form>
         {firstRun && <div className="first">التشغيل الأول: اسم المستخدم <b className="en">admin</b> وكلمة المرور <b className="en">admin</b> — سيُطلب تغييرها فوراً.</div>}
       </div>
@@ -46,7 +50,7 @@ export default function Login() {
 }
 
 export function ChangePassword({ forced }) {
-  const { user, updateUser, checkPassword, logout } = useStore();
+  const { user, changeOwnPassword, logout } = useStore();
   const toast = useToast();
   const [name, setName] = useState(user.name);
   const [cur, setCur] = useState('');
@@ -55,10 +59,10 @@ export function ChangePassword({ forced }) {
   const [err, setErr] = useState('');
   const submit = async (e) => {
     e.preventDefault();
-    if (!forced && !checkPassword(user.id, cur)) return setErr('كلمة المرور الحالية غير صحيحة');
     if (p1.length < 6) return setErr('كلمة المرور يجب ألا تقل عن 6 أحرف');
     if (p1 !== p2) return setErr('كلمتا المرور غير متطابقتين');
-    await updateUser(user.id, { name: name.trim() || user.name, password: p1, mustChange: false });
+    try { await changeOwnPassword({ current: cur, password: p1, name: name.trim() || user.name, forced }); }
+    catch (x) { return setErr(x.message); }
     toast('تم تحديث بيانات الحساب');
     if (!forced) go('/');
   };

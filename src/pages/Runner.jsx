@@ -92,7 +92,7 @@ export default function Runner({ round }) {
             {s.items.map((it) => {
               n++;
               const a = r.answers[it.id] || {};
-              return <Item key={it.id} n={n} it={it} a={a} showEn={showEn} onValue={(v) => setValue(it.id, v)} onPatch={(p) => patchAnswer(it.id, p)} />;
+              return <Item key={it.id} n={n} it={it} a={a} roundId={r.id} showEn={showEn} onValue={(v) => setValue(it.id, v)} onPatch={(p) => patchAnswer(it.id, p)} />;
             })}
           </section>
         );
@@ -114,15 +114,17 @@ export default function Runner({ round }) {
   );
 }
 
-function Item({ n, it, a, showEn, onValue, onPatch }) {
+function Item({ n, it, a, roundId, showEn, onValue, onPatch }) {
   const toast = useToast();
+  const { uploadPhoto } = useStore();
   const [noteOpen, setNoteOpen] = useState(!!a.note);
   const fileRef = useRef();
   const addPhotos = async (files) => {
     try {
-      const imgs = await Promise.all([...files].slice(0, 4).map((f) => compressImage(f)));
+      const room = 6 - (a.photos || []).length;
+      const imgs = await Promise.all([...files].slice(0, Math.min(4, room)).map((f) => compressImage(f).then((d) => uploadPhoto(roundId, d))));
       onPatch({ photos: [...(a.photos || []), ...imgs].slice(0, 6) });
-    } catch { toast('تعذر قراءة الصورة', 'bad'); }
+    } catch (e) { toast(e.status || e.offline ? e.message : 'تعذر قراءة الصورة', 'bad'); }
   };
   const isNo = a.v === 'no';
   return (
