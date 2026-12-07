@@ -4,7 +4,7 @@ import { useStore, go } from '../lib/store.jsx';
 import { TemplateCard, RoundRow } from '../components/cards.jsx';
 import { fmtDate, fmtHijri, monthKey } from '../lib/utils.js';
 import { fmtPct, band } from '../lib/score.js';
-import mark from '../assets/mark.svg';
+import scene from '../assets/bg-scene.jpg';
 
 function greeting() {
   const h = new Date().getHours();
@@ -42,7 +42,7 @@ export default function Home() {
           </div>
           <div className="dates" style={{ marginTop: 14 }}><span>{fmtDate(now)}</span><span>{fmtHijri(now)}</span></div>
         </div>
-        <img className="mark" src={mark} alt="" />
+        <div className="scene" aria-hidden="true"><img src={scene} alt="" /></div>
       </section>
 
       <div className="kpis">

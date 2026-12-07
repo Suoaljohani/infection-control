@@ -1,6 +1,8 @@
-import { House, ClipboardCheck, History as HistoryIcon, ChartColumn, Settings, LogOut, Plus } from 'lucide-react';
+import { useEffect } from 'react';
+import { House, ClipboardCheck, History as HistoryIcon, ChartColumn, Settings, LogOut, Plus, CloudOff } from 'lucide-react';
 import { useStore, useRoute, go } from './lib/store.jsx';
 import { initials } from './lib/utils.js';
+import { useToast } from './components/ui.jsx';
 import mark from './assets/mark.svg';
 import Login, { ChangePassword } from './pages/Login.jsx';
 import Home from './pages/Home.jsx';
@@ -20,8 +22,14 @@ function parse(hash) {
 }
 
 export default function App() {
-  const { ready, user, isAdmin, rounds, settings, logout } = useStore();
+  const { ready, user, isAdmin, rounds, settings, logout, bootError, online, mode } = useStore();
   const hash = useRoute();
+  const toast = useToast();
+  useEffect(() => {
+    const on = (e) => toast(e.detail, 'bad');
+    addEventListener('ipc-error', on); return () => removeEventListener('ipc-error', on);
+  }, [toast]);
+  if (bootError) return <><Aurora /><div className="login"><div className="glass strong card"><img src={mark} alt="" style={{ width: 64 }} /><h1>تعذر الاتصال بقاعدة البيانات</h1><p className="sub">{bootError}</p><button className="btn primary" onClick={() => location.reload()}>إعادة المحاولة</button></div></div></>;
   if (!ready) return <><Aurora /><div className="login"><img src={mark} alt="" style={{ width: 72, opacity: .8, animation: 'pageIn 1s ease infinite alternate' }} /></div></>;
   if (!user) return <><Aurora /><Login /></>;
   if (user.mustChange) return <><Aurora /><ChangePassword forced /></>;
@@ -74,6 +82,7 @@ export default function App() {
             <span className="sp" />
             <a href="#/account" className="avatar" style={{ width: 34, height: 34, fontSize: 12, textDecoration: 'none' }}>{initials(user.name)}</a>
           </header>
+          {mode === 'server' && !online && <div className="offline glass"><CloudOff size={18} /><span>لا يوجد اتصال بالخادم — تُحفظ الجولات على هذا الجهاز وتُرسل تلقائياً عند عودة الاتصال.</span></div>}
           {page}
         </main>
 

@@ -127,11 +127,11 @@ function Departments() {
 }
 
 function UsersTab() {
-  const { users, user: me, addUser, updateUser, setUsers } = useStore();
+  const { users, user: me, addUser, updateUser, deleteUser } = useStore();
   const toast = useToast(); const confirm = useConfirm();
   const [modal, setModal] = useState(null);
   const admins = users.filter((u) => u.role === 'admin' && u.active).length;
-  const del = async (u) => { if (await confirm({ title: `حذف المستخدم ${u.name}؟`, text: 'تبقى جولاته محفوظة باسمه.', ok: 'حذف', danger: true })) { setUsers(users.filter((x) => x.id !== u.id)); toast('تم الحذف'); } };
+  const del = async (u) => { if (await confirm({ title: `حذف المستخدم ${u.name}؟`, text: 'تبقى جولاته محفوظة باسمه.', ok: 'حذف', danger: true })) { try { await deleteUser(u.id); toast('تم الحذف'); } catch (e) { toast(e.message, 'bad'); } } };
   return (
     <>
       <div className="btn-row" style={{ marginBottom: 14 }}>
@@ -146,7 +146,7 @@ function UsersTab() {
               <span className="hint"><span className="en">{u.username}</span> · أُنشئ <span className="num">{fmtShort(u.createdAt)}</span></span></div>
             <span className={`tag ${u.role === 'admin' ? '' : 'good'}`}>{u.role === 'admin' ? 'مدير النظام' : 'مدقق'}</span>
             <button className="btn sm" onClick={() => setModal(u)}><Pencil />تعديل</button>
-            <Switch on={u.active} onChange={(v) => (u.id === me.id || (u.role === 'admin' && !v && admins <= 1)) ? toast('لا يمكن إيقاف هذا الحساب', 'bad') : updateUser(u.id, { active: v })} label="تفعيل" />
+            <Switch on={u.active} onChange={(v) => (u.id === me.id || (u.role === 'admin' && !v && admins <= 1)) ? toast('لا يمكن إيقاف هذا الحساب', 'bad') : updateUser(u.id, { active: v }).catch((e) => toast(e.message, 'bad'))} label="تفعيل" />
             <button className="btn sm icon danger" disabled={u.id === me.id} onClick={() => del(u)} title="حذف"><Trash2 /></button>
           </div>
         ))}
@@ -188,7 +188,7 @@ function UserModal({ u, onClose, onSave }) {
 }
 
 function SettingsTab() {
-  const { settings, saveSettings, exportBackup, importBackup, rounds } = useStore();
+  const { settings, saveSettings, exportBackup, importBackup, rounds, mode } = useStore();
   const toast = useToast(); const confirm = useConfirm();
   const fileRef = useRef();
   const set = (k, num) => (e) => saveSettings({ [k]: num ? Number(e.target.value) : e.target.value });
@@ -197,6 +197,7 @@ function SettingsTab() {
     try {
       const data = JSON.parse(await readFileText(file));
       const replace = await confirm({ title: 'استعادة النسخة الاحتياطية', text: `تحتوي النسخة على ${data.rounds?.length || 0} جولة. اختر "استبدال" لمسح الجولات الحالية واستبدالها، أو "إلغاء" للدمج مع الجولات الموجودة.`, ok: 'استبدال', danger: true });
+      if (mode === 'server') toast('جارٍ رفع النسخة إلى الخادم…');
       await importBackup(data, { replace });
       toast('تمت الاستعادة بنجاح');
     } catch (e) { toast(e.message || 'ملف غير صالح', 'bad'); }
@@ -222,7 +223,9 @@ function SettingsTab() {
       </div>
       <div className="glass pad" style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
         <b style={{ color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 8 }}><Database size={18} />النسخ الاحتياطي ونقل البيانات</b>
-        <p className="hint" style={{ margin: 0 }}>البيانات محفوظة في هذا المتصفح على هذا الجهاز (<span className="num">{rounds.length}</span> جولة · ~<span className="num">{size}</span> KB). صدّر نسخة احتياطية بانتظام، واستخدمها لنقل القوائم والجولات والمستخدمين إلى جهاز آخر.</p>
+        {mode === 'server'
+          ? <p className="hint" style={{ margin: 0 }}>البيانات محفوظة في قاعدة بيانات الخادم ومشتركة بين جميع الأجهزة (<span className="num">{rounds.length}</span> جولة). النسخة الاحتياطية تشمل القوائم والأقسام والإعدادات والجولات؛ الحسابات تُدار من تبويب المستخدمين ولا تُضمَّن فيها.</p>
+          : <p className="hint" style={{ margin: 0 }}>البيانات محفوظة في هذا المتصفح على هذا الجهاز (<span className="num">{rounds.length}</span> جولة · ~<span className="num">{size}</span> KB). صدّر نسخة احتياطية بانتظام، واستخدمها لنقل القوائم والجولات والمستخدمين إلى جهاز آخر.</p>}
         <button className="btn primary" onClick={backup}><Download />تنزيل نسخة احتياطية كاملة</button>
         <button className="btn" onClick={() => fileRef.current.click()}><Upload />استعادة من نسخة احتياطية</button>
         <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => { e.target.files[0] && restore(e.target.files[0]); e.target.value = ''; }} />
