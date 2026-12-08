@@ -98,6 +98,9 @@ async function currentUser(req) {
 }
 
 const nowISO = () => new Date().toISOString();
+// Arabic keyboards type ٠-٩ / ۰-۹ and phones add a trailing space after predictive text:
+// store and compare passwords in one canonical form so the same password always matches.
+const normPw = (v) => String(v ?? '').replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, (d) => d.charCodeAt(0) - 0x6F0).trim();
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 
 // ── handler ──
@@ -143,13 +146,14 @@ async function route_(req, res, method, parts, url) {
   if (a === 'login' && method === 'POST') {
     const body = await readBody(req);
     const username = str(body.username, 80).toLowerCase();
-    const password = String(body.password || '');
+    const raw = String(body.password || '');
+    const password = normPw(raw);
     const [u] = await q('select * from users where username = $1', [username]);
     if (u?.locked_until && new Date(u.locked_until) > new Date()) {
       const mins = Math.ceil((new Date(u.locked_until) - Date.now()) / 60000);
       throw new HttpError(429, `تم إيقاف الدخول مؤقتاً بسبب محاولات خاطئة متكررة. حاول بعد ${mins} دقيقة`);
     }
-    const ok = u ? await verify(password, u.salt, u.hash) : (await makeHash(password), false);
+    const ok = u ? (await verify(password, u.salt, u.hash)) || (raw !== password && await verify(raw, u.salt, u.hash)) : (await makeHash(password), false);
     if (!ok || !u.active) {
       if (u && !ok) {
         await q(`update users set failed = case when failed + 1 >= $2 then 0 else failed + 1 end,
@@ -258,9 +262,9 @@ async function route_(req, res, method, parts, url) {
 
   if (a === 'me' && b === 'password' && method === 'PUT') {
     const { current, password, name } = await readBody(req);
-    if (!me.must_change && !(await verify(String(current || ''), me.salt, me.hash))) throw new HttpError(400, 'كلمة المرور الحالية غير صحيحة');
-    if (String(password || '').length < 6) throw new HttpError(400, 'كلمة المرور يجب ألا تقل عن 6 أحرف');
-    const { salt, hash } = await makeHash(password);
+    if (!me.must_change && !(await verify(normPw(current), me.salt, me.hash)) && !(await verify(String(current || ''), me.salt, me.hash))) throw new HttpError(400, 'كلمة المرور الحالية غير صحيحة');
+    if (normPw(password).length < 6) throw new HttpError(400, 'كلمة المرور يجب ألا تقل عن 6 أحرف');
+    const { salt, hash } = await makeHash(normPw(password));
     const nm = str(name, 120) || me.name;
     const [u] = await q('update users set salt = $2, hash = $3, must_change = false, name = $4, updated_at = now() where id = $1 returning *', [me.id, salt, hash, nm]);
     await q('delete from sessions where user_id = $1 and token_hash <> $2', [me.id, sha(cookies(req)[COOKIE])]);
@@ -276,8 +280,8 @@ async function route_(req, res, method, parts, url) {
       const username = str(d.username, 80).toLowerCase();
       if (!/^[a-z0-9._@-]{2,80}$/.test(username)) throw new HttpError(400, 'اسم المستخدم يجب أن يكون بأحرف إنجليزية وأرقام فقط');
       if (all.some((u) => u.username === username)) throw new HttpError(409, 'اسم المستخدم مستخدم مسبقاً');
-      if (!str(d.name) || String(d.password || '').length < 6) throw new HttpError(400, 'أكمل الاسم وكلمة مرور لا تقل عن 6 أحرف');
-      const { salt, hash } = await makeHash(d.password);
+      if (!str(d.name) || normPw(d.password).length < 6) throw new HttpError(400, 'أكمل الاسم وكلمة مرور لا تقل عن 6 أحرف');
+      const { salt, hash } = await makeHash(normPw(d.password));
       const [u] = await q(`insert into users(id, username, name, role, salt, hash, must_change) values ($1, $2, $3, $4, $5, $6, $7) returning *`,
         [newId('u'), username, str(d.name, 120), d.role === 'admin' ? 'admin' : 'auditor', salt, hash, d.mustChange !== false]);
       return { user: pubUser(u) };
@@ -293,8 +297,8 @@ async function route_(req, res, method, parts, url) {
       if (target.id === me.id && !active) throw new HttpError(400, 'لا يمكن إيقاف حسابك');
       let salt = target.salt; let hash = target.hash; let must = d.mustChange === undefined ? target.must_change : !!d.mustChange;
       if (d.password) {
-        if (String(d.password).length < 6) throw new HttpError(400, 'كلمة المرور يجب ألا تقل عن 6 أحرف');
-        ({ salt, hash } = await makeHash(d.password));
+        if (normPw(d.password).length < 6) throw new HttpError(400, 'كلمة المرور يجب ألا تقل عن 6 أحرف');
+        ({ salt, hash } = await makeHash(normPw(d.password)));
       } else if (d.mustChange !== undefined && !d.password) must = target.must_change;
       const [u] = await q(`update users set name = $2, role = $3, active = $4, salt = $5, hash = $6, must_change = $7, failed = 0, locked_until = null, updated_at = now() where id = $1 returning *`,
         [b, str(d.name, 120) || target.name, role, active, salt, hash, must]);

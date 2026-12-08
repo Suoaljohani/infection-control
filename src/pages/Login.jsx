@@ -31,7 +31,7 @@ export default function Login() {
           <p className="sub">{settings.deptAr}<span className="en">Infection Prevention &amp; Control Rounds</span></p>
           <form onSubmit={submit}>
             <label className="field"><span>اسم المستخدم</span>
-              <input className="input en" style={{ textAlign: 'right' }} value={u} onChange={(e) => { setU(e.target.value); setErr(''); }} autoComplete="username" autoCapitalize="none" required />
+              <input className="input en" style={{ textAlign: 'right' }} value={u} onChange={(e) => { setU(e.target.value); setErr(''); }} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
             </label>
             <label className="field"><span>كلمة المرور</span>
               <div style={{ position: 'relative' }}>
