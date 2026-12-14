@@ -40,6 +40,8 @@ async function init() {
     sql.query(`create table if not exists photos (id text primary key, round_id text, mime text not null, data text not null, created_by text, created_at timestamptz not null default now())`),
     sql.query(`create index if not exists rounds_updated on rounds(updated_at desc)`),
     sql.query(`create index if not exists photos_round on photos(round_id)`),
+    sql.query(`create table if not exists policies (id text primary key, data jsonb not null, created_by text, updated_at timestamptz not null default now(), created_at timestamptz not null default now())`),
+    sql.query(`create table if not exists policy_files (policy_id text not null, seq int not null, data text not null, primary key (policy_id, seq))`),
     sql.query(`insert into kv(key, value) values ('templates', $1), ('departments', $2), ('settings', $3) on conflict (key) do nothing`,
       [JSON.stringify(buildDefaultTemplates()), JSON.stringify(DEFAULT_DEPARTMENTS), JSON.stringify(DEFAULT_SETTINGS)]),
   ]);
@@ -98,6 +100,32 @@ async function currentUser(req) {
 }
 
 const nowISO = () => new Date().toISOString();
+
+// ── policies: files are stored in ~2.3 MB parts so every request and response stays under Vercel's 4.5 MB limit ──
+const MAX_PARTS = 12; // ≈ 27 MB per file
+const newToken = () => crypto.randomBytes(18).toString('base64url');
+const safeEq = (x, y) => { const a1 = Buffer.from(String(x)); const b1 = Buffer.from(String(y)); return a1.length === b1.length && crypto.timingSafeEqual(a1, b1); };
+async function policyShare() {
+  const [row] = await q(`select value from kv where key = 'policy_share'`);
+  if (row?.value?.token) return { token: row.value.token, enabled: row.value.enabled !== false };
+  const v = { token: newToken(), enabled: true };
+  await q(`insert into kv(key, value) values ('policy_share', $1) on conflict (key) do nothing`, [JSON.stringify(v)]);
+  const [again] = await q(`select value from kv where key = 'policy_share'`);
+  return again.value;
+}
+// what the QR page may see: no account ids
+const publicPolicy = (p) => ({ id: p.id, code: p.code, title: p.title, category: p.category, departments: p.departments, version: p.version,
+  issueDate: p.issueDate, reviewDate: p.reviewDate, owner: p.owner, summary: p.summary, file: p.file, updatedAt: p.updatedAt });
+async function sendPolicyChunk(res, id, seqRaw, cache) {
+  const seq = Number(seqRaw);
+  const [row] = Number.isInteger(seq) ? await q('select f.data, p.data->\'file\'->>\'mime\' as mime from policy_files f join policies p on p.id = f.policy_id where f.policy_id = $1 and f.seq = $2', [id, seq]) : [];
+  if (!row) throw new HttpError(404, 'الملف غير موجود');
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Cache-Control', cache);
+  res.end(Buffer.from(row.data, 'base64'));
+  return undefined;
+}
 // Arabic keyboards type ٠-٩ / ۰-۹ and phones add a trailing space after predictive text:
 // store and compare passwords in one canonical form so the same password always matches.
 const normPw = (v) => String(v ?? '').replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, (d) => d.charCodeAt(0) - 0x6F0).trim();
@@ -178,6 +206,24 @@ async function route_(req, res, method, parts, url) {
     return { ok: true };
   }
 
+  // ─ policies, read-only through the QR link (no account) ─
+  if (a === 'public' && b === 'policies' && method === 'GET') {
+    const share = await policyShare();
+    const k = String(url.searchParams.get('k') || '');
+    if (!share.enabled || !safeEq(k, share.token)) throw new HttpError(404, 'رابط السياسات غير صالح أو تم إيقافه. اطلب الباركود الجديد من مكافحة العدوى');
+    const [, , id, what, seq] = parts;
+    if (id && what === 'file') return sendPolicyChunk(res, id, seq, 'public, max-age=86400');
+    if (id) throw new HttpError(404, 'غير موجود');
+    const [pols, kv] = await Promise.all([q('select data from policies order by updated_at desc'), q(`select key, value from kv where key in ('settings', 'departments')`)]);
+    const kvm = Object.fromEntries(kv.map((x) => [x.key, x.value]));
+    const s = { ...DEFAULT_SETTINGS, ...(kvm.settings || {}) };
+    return {
+      settings: { hospitalAr: s.hospitalAr, hospitalEn: s.hospitalEn, deptAr: s.deptAr, clusterAr: s.clusterAr },
+      departments: (kvm.departments || []).map((d) => ({ id: d.id, name: d.name })),
+      policies: pols.map((x) => publicPolicy(x.data)),
+    };
+  }
+
   // ─ everything below needs a session ─
   const me = await currentUser(req);
   if (!me) throw new HttpError(401, 'انتهت الجلسة، يرجى تسجيل الدخول');
@@ -189,14 +235,17 @@ async function route_(req, res, method, parts, url) {
     const since = url.searchParams.get('since');
     const sinceOk = since && !Number.isNaN(Date.parse(since)) ? since : null;
     const sql = db();
-    const [[{ t }], kv, rounds, ids, users] = await sql.transaction([
+    const [[{ t }], kv, rounds, ids, users, pols, polIds] = await sql.transaction([
       sql.query('select now() as t'),
-      sql.query(`select key, value from kv where $1::timestamptz is null or updated_at > $1::timestamptz - interval '30 seconds'`, [sinceOk]),
+      sql.query(`select key, value from kv where key = any($2) and ($1::timestamptz is null or updated_at > $1::timestamptz - interval '30 seconds')`, [sinceOk, KV_KEYS]),
       sql.query(`select data from rounds where $1::timestamptz is null or updated_at > $1::timestamptz - interval '30 seconds' order by updated_at desc`, [sinceOk]),
       sql.query('select id from rounds'),
       sql.query('select * from users order by created_at'),
+      sql.query(`select data from policies where $1::timestamptz is null or updated_at > $1::timestamptz - interval '30 seconds'`, [sinceOk]),
+      sql.query('select id from policies'),
     ], { readOnly: true });
-    const out = { serverTime: new Date(t).toISOString(), me: pubUser(me), rounds: rounds.map((x) => x.data), ids: ids.map((x) => x.id), users: users.map((u) => pubUser(u, admin)) };
+    const out = { serverTime: new Date(t).toISOString(), me: pubUser(me), rounds: rounds.map((x) => x.data), ids: ids.map((x) => x.id), users: users.map((u) => pubUser(u, admin)),
+      policies: pols.map((x) => x.data), policyIds: polIds.map((x) => x.id) };
     for (const { key, value } of kv) out[key] = value;
     return out;
   }
@@ -237,6 +286,73 @@ async function route_(req, res, method, parts, url) {
     let n = 0;
     for (const r of rounds) { if (r?.id && r.template) { await putRound(r, String(r.id), {}); n++; } }
     return { imported: n };
+  }
+
+  if (a === 'policy-share') {
+    needAdmin();
+    if (method === 'GET') return policyShare();
+    if (method === 'POST') {
+      const d = await readBody(req);
+      const cur = await policyShare();
+      const next = { token: d.rotate ? newToken() : cur.token, enabled: d.enabled === undefined ? cur.enabled : !!d.enabled };
+      await q(`insert into kv(key, value, updated_at, updated_by) values ('policy_share', $1, now(), $2)
+        on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`, [JSON.stringify(next), me.id]);
+      return next;
+    }
+  }
+
+  if (a === 'policies' && b) {
+    const [ex] = await q('select created_by, data from policies where id = $1', [b]);
+    const mayEdit = !ex || admin || ex.created_by === me.id;
+    const [, , what, seqRaw] = parts;
+    if (what === 'file') {
+      if (method === 'GET') return sendPolicyChunk(res, b, seqRaw, 'private, max-age=86400');
+      if (method === 'PUT') {
+        if (!ex) throw new HttpError(404, 'احفظ بيانات السياسة أولاً');
+        if (!mayEdit) throw new HttpError(403, 'لا تملك صلاحية تعديل هذه السياسة');
+        const seq = Number(seqRaw);
+        if (!Number.isInteger(seq) || seq < 0 || seq >= MAX_PARTS) throw new HttpError(400, 'الملف كبير جداً');
+        const { data } = await readBody(req);
+        if (typeof data !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(data) || data.length > 3_200_000) throw new HttpError(400, 'جزء الملف غير صالح');
+        await q(`insert into policy_files(policy_id, seq, data) values ($1, $2, $3) on conflict (policy_id, seq) do update set data = excluded.data`, [b, seq, data]);
+        return { ok: true };
+      }
+    }
+    if (method === 'PUT' && !what) {
+      if (!mayEdit) throw new HttpError(403, 'لا تملك صلاحية تعديل هذه السياسة');
+      const { policy } = await readBody(req);
+      if (!policy || typeof policy !== 'object' || !str(policy.title)) throw new HttpError(400, 'أدخل عنوان السياسة');
+      let file = null;
+      if (policy.file && typeof policy.file === 'object') {
+        const parts_ = Number(policy.file.parts);
+        if (!Number.isInteger(parts_) || parts_ < 1 || parts_ > MAX_PARTS) throw new HttpError(400, 'ملف غير صالح');
+        const [{ n }] = await q('select count(*)::int as n from policy_files where policy_id = $1 and seq < $2', [b, parts_]);
+        if (n !== parts_) throw new HttpError(409, 'لم يكتمل رفع الملف، حاول مرة أخرى');
+        file = { name: str(policy.file.name, 160), mime: str(policy.file.mime, 80) || 'application/pdf', size: Number(policy.file.size) || 0, parts: parts_, uploadedAt: str(policy.file.uploadedAt, 40) || nowISO() };
+      }
+      const prev = ex?.data || {};
+      const p = {
+        id: b,
+        code: str(policy.code, 40), title: str(policy.title, 200), category: str(policy.category, 80),
+        departments: Array.isArray(policy.departments) ? policy.departments.slice(0, 200).map((x) => str(x, 40)).filter(Boolean) : [],
+        version: str(policy.version, 20), issueDate: str(policy.issueDate, 10), reviewDate: str(policy.reviewDate, 10),
+        owner: str(policy.owner, 120), summary: str(policy.summary, 20000), file,
+        createdBy: prev.createdBy || me.id, createdByName: prev.createdByName || me.name, createdAt: prev.createdAt || nowISO(),
+        updatedAt: nowISO(), updatedByName: me.name,
+      };
+      await db().transaction([
+        db().query(`insert into policies(id, data, created_by, updated_at) values ($1, $2, $3, now())
+          on conflict (id) do update set data = excluded.data, updated_at = now()`, [b, JSON.stringify(p), ex?.created_by || me.id]),
+        db().query('delete from policy_files where policy_id = $1 and seq >= $2', [b, file ? file.parts : 0]),
+      ]);
+      return { policy: p };
+    }
+    if (method === 'DELETE' && !what) {
+      if (!ex) return { ok: true };
+      if (!mayEdit) throw new HttpError(403, 'حذف السياسة متاح لمن أضافها أو لمدير النظام');
+      await db().transaction([db().query('delete from policies where id = $1', [b]), db().query('delete from policy_files where policy_id = $1', [b])]);
+      return { ok: true };
+    }
   }
 
   if (a === 'photos') {
