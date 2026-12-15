@@ -1,5 +1,5 @@
 // Policy cards, details and the file viewer, shared by the staff page and the public QR page.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
@@ -119,48 +119,110 @@ function usePolicyBlob(p, load) {
     if (!p.file) return undefined;
     let url; let live = true;
     load((x) => live && setState({ pct: x }))
-      .then((blob) => { if (!live) return; url = URL.createObjectURL(blob); setState({ url }); })
+      .then((blob) => { if (!live) return; url = URL.createObjectURL(blob); setState({ url, blob }); })
       .catch((e) => live && setState({ error: e.message || 'تعذر تحميل الملف' }));
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [p.id, p.file?.uploadedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   return state;
 }
 
-// phones open PDFs better in their own viewer; images and desktop PDFs show inline
-const showsInline = (p) => isImage(p.file.mime) || matchMedia('(pointer: fine)').matches;
+// Desktop browsers show PDFs well in an iframe. Phones don't (iOS shows one page, Android
+// downloads), so there the pages are drawn with PDF.js, loaded from /pdfjs/ only when needed.
+const nativePdf = () => matchMedia('(pointer: fine)').matches;
+let pdfjsP;
+const loadPdfjs = () => (pdfjsP ||= (async () => {
+  const base = new URL('pdfjs/', location.origin + location.pathname).href;
+  const m = await import(/* @vite-ignore */ `${base}pdf.min.mjs`);
+  m.GlobalWorkerOptions.workerSrc = `${base}pdf.worker.min.mjs`;
+  return { m, base };
+})().catch((e) => { pdfjsP = null; throw e; }));
+
+const scrollParent = (el) => {
+  for (let n = el; n && n !== document.body; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n; // the page itself scrolls: null = viewport
+  return null;
+};
+
+function PdfPage({ doc, n, size, root }) {
+  const box = useRef(null); const cv = useRef(null);
+  useEffect(() => {
+    let task; let drawn = false; let live = true;
+    const draw = async () => {
+      if (drawn) return; drawn = true;
+      const pg = await doc.getPage(n); if (!live || !drawn) return;
+      const css = box.current.clientWidth || 360;
+      const px = Math.min(css * Math.min(devicePixelRatio || 1, 2) * 1.3, 1700); // sharp enough to pinch-zoom, light on memory
+      const v = pg.getViewport({ scale: px / pg.getViewport({ scale: 1 }).width });
+      const c = cv.current; c.width = Math.floor(v.width); c.height = Math.floor(v.height);
+      task = pg.render({ canvasContext: c.getContext('2d'), viewport: v });
+      try { await task.promise; } catch { /* cancelled while scrolling */ }
+    };
+    const clear = () => { if (!drawn) return; drawn = false; task?.cancel(); const c = cv.current; if (c) { c.width = 0; c.height = 0; } };
+    const io = new IntersectionObserver(([e]) => (e.isIntersecting ? draw() : clear()), { root, rootMargin: '150% 0px' });
+    io.observe(box.current);
+    return () => { live = false; io.disconnect(); task?.cancel(); };
+  }, [doc, n, root]);
+  return <div ref={box} className="pdfpage" style={{ aspectRatio: `${size.w} / ${size.h}` }}><canvas ref={cv} width={0} height={0} aria-label={`صفحة ${n}`} /></div>;
+}
+
+/** All pages of a PDF, drawn as the reader scrolls to them. */
+function PdfPages({ blob, fallback }) {
+  const wrap = useRef(null);
+  const [st, setSt] = useState({});
+  useEffect(() => {
+    let doc; let live = true;
+    (async () => {
+      const { m, base } = await loadPdfjs();
+      doc = await m.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), cMapUrl: `${base}cmaps/`, cMapPacked: true,
+        standardFontDataUrl: `${base}standard_fonts/`, isEvalSupported: false,
+        disableFontFace: true, useSystemFonts: false }).promise; // glyphs drawn as outlines: same result on every phone, Arabic shaping kept
+      const sizes = [];
+      for (let i = 1; i <= doc.numPages; i++) { const v = (await doc.getPage(i)).getViewport({ scale: 1 }); sizes.push({ w: v.width, h: v.height }); }
+      if (live) setSt({ doc, sizes, root: scrollParent(wrap.current) });
+    })().catch(() => live && setSt({ error: true }));
+    return () => { live = false; doc?.destroy(); };
+  }, [blob]);
+  if (st.error) return fallback;
+  return (
+    <div ref={wrap} className="pdfpages">
+      {!st.doc ? <div className="glass vmsg"><Loader2 className="spin" /><b>جارٍ عرض الصفحات…</b></div>
+        : st.sizes.map((size, i) => <PdfPage key={i} doc={st.doc} n={i + 1} size={size} root={st.root} />)}
+    </div>
+  );
+}
 
 function FileBody({ p, state, frameClass = 'vpdf' }) {
   const img = isImage(p.file.mime);
-  const inlinePdf = !img && showsInline(p);
   const pct = Math.round((state.pct || 0) * 100);
   if (state.error) return <div className="glass vmsg"><b>تعذر فتح الملف</b>{state.error}</div>;
   if (!state.url) return <div className="glass vmsg"><Loader2 className="spin" /><b>جارٍ تحميل الملف…</b><span className="num">{pct}%</span><div className="vprog"><i style={{ width: `${pct}%` }} /></div></div>;
   if (img) return <img className="vimg" src={state.url} alt={p.title} />;
-  if (inlinePdf) return <iframe className={frameClass} src={state.url} title={p.title} />;
-  return (
+  if (nativePdf()) return <iframe className={frameClass} src={state.url} title={p.title} />;
+  const ready = ( // only if PDF.js can't run (e.g. the app opened as a local file)
     <div className="glass vmsg"><FileText /><b>الملف جاهز</b><span>{p.file.name} · <span className="num">{fmtSize(p.file.size)}</span></span>
       <a className="btn primary" href={state.url} target="_blank" rel="noopener"><ExternalLink />فتح الملف</a>
       <a className="btn" href={state.url} download={p.file.name}><Download />تنزيل</a></div>
   );
+  return <PdfPages blob={state.blob} fallback={ready} />;
 }
 
-/** One policy shown as a page, its file loading straight away (QR made for a single policy). */
+/** One policy shown as a page, its file opening straight away (QR made for a single policy). */
 export function PolicyPage({ p, departments, load }) {
   const state = usePolicyBlob(p, load);
   return (
     <div className="ppage">
       <div className="glass strong ppage-head">
-        <span className="pmeta">{p.code && <span className="tag code">{p.code}</span>}{p.category && <span className="tag">{p.category}</span>}</span>
-        <h1>{p.title}</h1>
-        <PolicyFacts p={p} departments={departments} />
-      </div>
-      {p.file && <div className="ppage-file">
-        <div className="ppage-bar"><FileText size={18} /><b>{p.file.name}</b>
-          {state.url && showsInline(p) && <><a className="btn sm" href={state.url} target="_blank" rel="noopener"><ExternalLink />فتح</a>
-            <a className="btn sm icon" href={state.url} download={p.file.name} aria-label="تنزيل"><Download /></a></>}
+        <div className="ppage-top">
+          <span className="grow">
+            <span className="pmeta">{p.code && <span className="tag code">{p.code}</span>}{p.category && <span className="tag">{p.category}</span>}</span>
+            <h1>{p.title}</h1>
+          </span>
+          {state.url && <a className="btn sm icon" href={state.url} download={p.file.name} aria-label="تنزيل الملف" title="تنزيل"><Download /></a>}
         </div>
-        <FileBody p={p} state={state} frameClass="vpdf tall" />
-      </div>}
+        {p.file
+          ? <details className="ppage-more"><summary>معلومات السياسة</summary><PolicyFacts p={p} departments={departments} /></details>
+          : <PolicyFacts p={p} departments={departments} />}
+      </div>
+      {p.file && <div className="ppage-file"><FileBody p={p} state={state} frameClass="vpdf tall" /></div>}
     </div>
   );
 }

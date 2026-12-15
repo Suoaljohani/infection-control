@@ -625,7 +625,7 @@ h2.sec small { font-weight: 400; color: var(--ink-3); font-size: 13px; }
 .vbar .vt b, .vbar .vt small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vbar .vt small { font-size: 11.5px; color: var(--ink-3); }
 .vbar a.btn { text-decoration: none; color: inherit; }
-.vbody { flex: 1; min-height: 0; display: grid; place-items: center; }
+.vbody { flex: 1; min-height: 0; display: grid; place-items: center; position: relative; }
 .vpdf { width: 100%; height: 100%; border: 0; border-radius: 18px; background: #fff; box-shadow: var(--shadow-lift); }
 .vimg { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 14px; box-shadow: var(--shadow-lift); background: #fff; }
 .vmsg { width: min(420px, 100%); padding: 28px 22px; display: grid; justify-items: center; gap: 10px; text-align: center; color: var(--ink-2); }
@@ -713,13 +713,24 @@ h2.sec small { font-weight: 400; color: var(--ink-3); font-size: 13px; }
 .ppage { display: grid; gap: 14px; }
 .ppage-head { padding: 20px; border-radius: var(--r-xl); }
 .ppage-head .pmeta { display: flex; gap: 6px; flex-wrap: wrap; }
-.ppage-head h1 { margin: 8px 0 14px; font-size: 24px; line-height: 1.4; color: var(--navy); }
+.ppage-head h1 { margin: 8px 0 0; font-size: 22px; line-height: 1.4; color: var(--navy); }
+.ppage-top { display: flex; align-items: flex-start; gap: 10px; }
+.ppage-top .grow { flex: 1; min-width: 0; }
+.ppage-top a.btn { text-decoration: none; color: var(--ink); flex: none; }
+.ppage-head > .pfacts, .ppage-head > .pnote, .ppage-head > .psum { margin-top: 14px; }
+.ppage-more { margin-top: 10px; }
+.ppage-more summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--deep); padding: 4px 0; width: max-content; }
+.ppage-more[open] summary { margin-bottom: 10px; }
 .ppage-file { display: grid; gap: 10px; }
-.ppage-bar { display: flex; align-items: center; gap: 8px; padding: 0 4px; color: var(--deep); }
-.ppage-bar b { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.ppage-bar a.btn { text-decoration: none; color: var(--ink); }
 .ppage-file .vmsg { justify-self: center; }
 .ppage-file .vimg { width: 100%; max-height: none; }
 .vpdf.tall { height: 82vh; }
 @media (max-width: 640px) { .ppage-head h1 { font-size: 20px; } .ppage-head { padding: 16px; } }
 @media (max-width: 400px) { .qrmodes { gap: 6px; } .qrmodes button { padding: 10px 4px; font-size: 12px; } }
+
+/* PDF pages drawn with PDF.js (phones) */
+.pdfpages { display: block; width: 100%; }
+.pdfpage + .pdfpage { margin-top: 10px; }
+.pdfpage { position: relative; width: 100%; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 26px -16px rgba(23,34,74,.45); }
+.pdfpage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vbody > .pdfpages { position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding-bottom: 8px; }
