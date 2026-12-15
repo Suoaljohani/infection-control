@@ -4,6 +4,7 @@ import { buildDefaultTemplates, DEFAULT_DEPARTMENTS, DEFAULT_SETTINGS } from '..
 import { hashPassword, makeSalt } from './hash.js';
 import { newId } from './utils.js';
 import { api, detectServer, setOnUnauthorized } from './api.js';
+import { uploadPolicyFile, downloadPolicyFile } from './policies.js';
 
 export { DEFAULT_SETTINGS };
 
@@ -16,6 +17,7 @@ export { DEFAULT_SETTINGS };
 const metaDB = createStore('hadithah-ipc', 'meta');
 const roundDB = createStore('hadithah-ipc-rounds', 'rounds');
 const outboxDB = createStore('hadithah-ipc-outbox', 'rounds');
+const fileDB = createStore('hadithah-ipc-files', 'files'); // local mode: policy files
 
 const SESSION_KEY = 'hadithah-ipc-session';
 const SYNC_MS = 45000;
@@ -40,13 +42,14 @@ export function StoreProvider({ children }) {
   const [users, setUsersState] = useState([]);
   const [settings, setSettingsState] = useState(DEFAULT_SETTINGS);
   const [rounds, setRoundsState] = useState([]);
+  const [policies, setPoliciesState] = useState([]);
   const [online, setOnline] = useState(true);
   const [userId, setUserId] = useState(() => localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY));
   const [me, setMe] = useState(null);
   const remote = mode === 'server';
 
   const ref = useRef({});
-  Object.assign(ref.current, { templates, departments, settings, users, rounds });
+  Object.assign(ref.current, { templates, departments, settings, users, rounds, policies });
 
   // ── server write queue: one request at a time per key, newest value wins ──
   const queues = useRef(new Map());
@@ -80,6 +83,15 @@ export function StoreProvider({ children }) {
       for (const r of d.rounds) if (!local(r.id)) map.set(r.id, r);
       return [...map.values()].sort(byUpdated);
     });
+    if (d.policies) {
+      setPoliciesState((prev) => {
+        const map = new Map(prev.map((p) => [p.id, p]));
+        const keep = new Set(d.policyIds || []);
+        for (const id of map.keys()) if (!keep.has(id) && !busy(`p:${id}`)) map.delete(id);
+        for (const p of d.policies) if (!busy(`p:${p.id}`)) map.set(p.id, p);
+        return [...map.values()].sort(byUpdated);
+      });
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pushRound = useCallback((r) => write(`r:${r.id}`, async () => {
@@ -101,7 +113,7 @@ export function StoreProvider({ children }) {
 
   const resetRemote = useCallback(() => {
     setMe(null); since.current = null;
-    setRoundsState([]); setUsersState([]);
+    setRoundsState([]); setUsersState([]); setPoliciesState([]);
   }, []);
 
   // ── boot ──
@@ -125,13 +137,14 @@ export function StoreProvider({ children }) {
         return;
       }
       setMode('local');
-      let [t, d, u, s] = await Promise.all([get('templates', metaDB), get('departments', metaDB), get('users', metaDB), get('settings', metaDB)]);
+      let [t, d, u, s, pol] = await Promise.all([get('templates', metaDB), get('departments', metaDB), get('users', metaDB), get('settings', metaDB), get('policies', metaDB)]);
       if (!t) { t = buildDefaultTemplates(); await set('templates', t, metaDB); }
       if (!d) { d = DEFAULT_DEPARTMENTS; await set('departments', d, metaDB); }
       if (!u || !u.length) { u = [makeUser({ name: 'مدير النظام', username: 'admin', password: 'admin', role: 'admin', mustChange: true })]; await set('users', u, metaDB); }
       const r = (await entries(roundDB)).map(([, v]) => v);
       setTemplatesState(t); setDepartmentsState(d); setUsersState(u); setSettingsState({ ...DEFAULT_SETTINGS, ...(s || {}) });
       setRoundsState(r.sort(byUpdated));
+      setPoliciesState((pol || []).sort(byUpdated));
       setReady(true);
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -200,6 +213,48 @@ export function StoreProvider({ children }) {
     if (mode !== 'server') return dataUrl;
     const { url } = await api('photos', { method: 'POST', body: { roundId, data: dataUrl } });
     return url;
+  }, [mode]);
+
+  // ── policies & procedures ──
+  // Server: metadata row first, then the file in parts, then the metadata again pointing at the file.
+  const savePolicy = useCallback(async (draft, file, onProgress) => {
+    const id = draft.id || newId('pol');
+    const base = { ...draft, id };
+    const exists = ref.current.policies.some((x) => x.id === id);
+    if (mode === 'server') {
+      return write(`p:${id}`, async () => {
+        const put = (policy) => api(`policies/${encodeURIComponent(id)}`, { method: 'PUT', body: { policy } }).then((x) => x.policy);
+        let saved;
+        if (file) {
+          if (!exists) await put({ ...base, file: null });
+          saved = await put({ ...base, file: await uploadPolicyFile(id, file, onProgress) });
+        } else saved = await put(base);
+        setPoliciesState((prev) => [saved, ...prev.filter((x) => x.id !== id)]);
+        return saved;
+      });
+    }
+    const now = new Date().toISOString();
+    const prev = ref.current.policies.find((x) => x.id === id);
+    let fileMeta = base.file || null;
+    if (file) { await set(id, file, fileDB); fileMeta = { name: file.name, mime: file.type || 'application/pdf', size: file.size, parts: 1, uploadedAt: now }; onProgress?.(1); }
+    else if (!fileMeta) await del(id, fileDB);
+    const p = { ...base, file: fileMeta, createdBy: prev?.createdBy || user.id, createdByName: prev?.createdByName || user.name, createdAt: prev?.createdAt || now, updatedAt: now, updatedByName: user.name };
+    const next = [p, ...ref.current.policies.filter((x) => x.id !== id)];
+    ref.current.policies = next; setPoliciesState(next); await set('policies', next, metaDB);
+    return p;
+  }, [mode, write, user]);
+
+  const deletePolicy = useCallback(async (id) => {
+    if (mode === 'server') await api(`policies/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    else { await del(id, fileDB); await set('policies', ref.current.policies.filter((x) => x.id !== id), metaDB); }
+    setPoliciesState((prev) => prev.filter((x) => x.id !== id));
+  }, [mode]);
+
+  const getPolicyFile = useCallback(async (p, onProgress) => {
+    if (mode === 'server') return downloadPolicyFile(p, { onProgress });
+    const b = await get(p.id, fileDB);
+    if (!b) throw new Error('الملف غير موجود على هذا الجهاز');
+    return b;
   }, [mode]);
 
   // ── auth ──
@@ -316,7 +371,7 @@ export function StoreProvider({ children }) {
   const resetTemplates = useCallback(() => setTemplates(buildDefaultTemplates()), [setTemplates]);
 
   const value = {
-    ready, mode, bootError, online, user, isAdmin, templates, departments, users, settings, rounds,
+    ready, mode, bootError, online, user, isAdmin, templates, departments, users, settings, rounds, policies, savePolicy, deletePolicy, getPolicyFile,
     setTemplates, saveTemplate, deleteTemplate, setDepartments, saveSettings,
     saveRound, deleteRound, uploadPhoto, login, logout, addUser, updateUser, deleteUser, setUsers, changeOwnPassword,
     exportBackup, importBackup, resetTemplates,

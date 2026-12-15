@@ -30,7 +30,9 @@ export function sha256(str) {
   }
   return [...H].map((x) => x.toString(16).padStart(8, '0')).join('');
 }
+export const normPw = (v) => String(v ?? '').replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, (d) => d.charCodeAt(0) - 0x6F0).trim();
 export function hashPassword(password, salt) {
+  password = normPw(password);
   let h = `${salt}:${password}`;
   for (let i = 0; i < 2000; i++) h = sha256(h + salt);
   return h;

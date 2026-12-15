@@ -4,6 +4,7 @@ import { useStore, go } from '../lib/store.jsx';
 import { Icon, Switch, Modal, useToast, useConfirm } from '../components/ui.jsx';
 import { CATEGORIES } from '../data/checklists.js';
 import { downloadBlob, newId, readFileText, fmtShort } from '../lib/utils.js';
+import { normPw } from '../lib/hash.js';
 
 const TABS = [
   { id: 'checklists', ar: 'قوائم التدقيق', I: ListChecks },
@@ -130,6 +131,7 @@ function UsersTab() {
   const { users, user: me, addUser, updateUser, deleteUser } = useStore();
   const toast = useToast(); const confirm = useConfirm();
   const [modal, setModal] = useState(null);
+  const [creds, setCreds] = useState(null);
   const admins = users.filter((u) => u.role === 'admin' && u.active).length;
   const del = async (u) => { if (await confirm({ title: `حذف المستخدم ${u.name}؟`, text: 'تبقى جولاته محفوظة باسمه.', ok: 'حذف', danger: true })) { try { await deleteUser(u.id); toast('تم الحذف'); } catch (e) { toast(e.message, 'bad'); } } };
   return (
@@ -158,9 +160,30 @@ function UsersTab() {
             await updateUser(modal.id, { name: data.name, role: data.role, ...(data.password ? { password: data.password, mustChange: data.mustChange } : {}) });
           } else await addUser(data);
           toast('تم الحفظ'); setModal(null);
+          if (data.password) setCreds({ name: data.name, username: (modal.username || data.username).trim().toLowerCase(), password: normPw(data.password) });
         } catch (e) { toast(e.message, 'bad'); }
       }} />}
+      {creds && <CredsModal c={creds} onClose={() => setCreds(null)} />}
     </>
+  );
+}
+
+/** The exact sign-in details as stored, so the admin hands over what will actually work. */
+function CredsModal({ c, onClose }) {
+  const toast = useToast();
+  const text = `${c.name}\nاسم المستخدم: ${c.username}\nكلمة المرور: ${c.password}\n${location.origin}${location.pathname}`;
+  const copy = async () => { try { await navigator.clipboard.writeText(text); toast('تم النسخ'); } catch { toast('انسخ البيانات يدوياً', 'bad'); } };
+  return (
+    <Modal title="بيانات الدخول" sub="أرسلها للمستخدم كما هي تماماً" onClose={onClose} footer={<>
+      <button className="btn ghost" onClick={onClose}>إغلاق</button>
+      <button className="btn primary" onClick={copy}><Copy />نسخ</button>
+    </>}>
+      <div style={{ display: 'grid', gap: 10 }}>
+        <div className="listrow"><span className="grow">اسم المستخدم</span><b className="en" style={{ fontSize: 17 }}>{c.username}</b></div>
+        <div className="listrow"><span className="grow">كلمة المرور</span><b className="en" style={{ fontSize: 17 }}>{c.password}</b></div>
+        <span className="hint">اسم المستخدم بأحرف صغيرة، وكلمة المرور حساسة لحالة الأحرف (A تختلف عن a). سيُطلب منه تغييرها عند أول دخول إذا كان الخيار مفعّلاً.</span>
+      </div>
+    </Modal>
   );
 }
 
@@ -176,11 +199,11 @@ function UserModal({ u, onClose, onSave }) {
       <div style={{ display: 'grid', gap: 12 }}>
         <label className="field"><span>الاسم الكامل</span><input className="input" value={d.name} onChange={set('name')} /></label>
         <div className="grid2">
-          <label className="field"><span>اسم المستخدم</span><input className="input en" style={{ textAlign: 'right' }} value={d.username} onChange={set('username')} disabled={!!u} autoCapitalize="none" /></label>
+          <label className="field"><span>اسم المستخدم</span><input className="input en" style={{ textAlign: 'right' }} value={d.username} onChange={set('username')} disabled={!!u} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
           <label className="field"><span>الصلاحية</span><select className="select" value={d.role} onChange={set('role')}><option value="auditor">مدقق مكافحة العدوى</option><option value="admin">مدير النظام</option></select></label>
         </div>
         <label className="field"><span>{u ? 'كلمة مرور جديدة (اتركها فارغة للإبقاء)' : 'كلمة المرور (6 أحرف على الأقل)'}</span>
-          <input className="input" type="text" value={d.password} onChange={set('password')} autoComplete="new-password" /></label>
+          <input className="input en" style={{ textAlign: 'right' }} type="text" value={d.password} onChange={set('password')} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
         {d.password && <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={d.mustChange} onChange={(e) => setD({ ...d, mustChange: e.target.checked })} />مطالبة المستخدم بتغييرها عند الدخول<KeyRound size={14} /></label>}
       </div>
     </Modal>

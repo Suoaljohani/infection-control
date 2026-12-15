@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as L from 'lucide-react';
 import { band, BAND_LABEL, fmtPct } from '../lib/score.js';
 
@@ -41,7 +42,8 @@ export function Modal({ title, sub, onClose, children, footer, wide }) {
     addEventListener('keydown', k); document.body.style.overflow = 'hidden';
     return () => { removeEventListener('keydown', k); document.body.style.overflow = ''; };
   }, [onClose]);
-  return (
+  // rendered at <body>: .page keeps an animated transform, which would trap position:fixed inside it
+  return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className={`glass modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="mh">
@@ -51,7 +53,8 @@ export function Modal({ title, sub, onClose, children, footer, wide }) {
         {children}
         {footer && <div className="mf">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

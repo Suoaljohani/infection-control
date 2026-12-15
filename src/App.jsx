@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { House, ClipboardCheck, History as HistoryIcon, ChartColumn, Settings, LogOut, Plus, CloudOff } from 'lucide-react';
+import { House, ClipboardCheck, History as HistoryIcon, ChartColumn, Settings, LogOut, Plus, CloudOff, Library } from 'lucide-react';
 import { useStore, useRoute, go } from './lib/store.jsx';
 import { initials } from './lib/utils.js';
 import { useToast } from './components/ui.jsx';
@@ -13,6 +13,8 @@ import History from './pages/History.jsx';
 import Reports from './pages/Reports.jsx';
 import Admin from './pages/Admin.jsx';
 import TemplateEditor from './pages/TemplateEditor.jsx';
+import Policies from './pages/Policies.jsx';
+import PublicPolicies from './pages/PublicPolicies.jsx';
 
 function Aurora() { return <div className="aurora" aria-hidden="true"><i /><i /><i /><i /></div>; }
 
@@ -29,6 +31,9 @@ export default function App() {
     const on = (e) => toast(e.detail, 'bad');
     addEventListener('ipc-error', on); return () => removeEventListener('ipc-error', on);
   }, [toast]);
+  // QR link: read-only policies, no account and no other page of the app
+  const pub = parse(hash);
+  if (pub.parts[0] === 'p' && pub.parts[1]) return <><Aurora /><PublicPolicies token={pub.parts[1]} dep={pub.q.get('d') || ''} /></>;
   if (bootError) return <><Aurora /><div className="login"><div className="glass strong card"><img src={mark} alt="" style={{ width: 64 }} /><h1>تعذر الاتصال بقاعدة البيانات</h1><p className="sub">{bootError}</p><button className="btn primary" onClick={() => location.reload()}>إعادة المحاولة</button></div></div></>;
   if (!ready) return <><Aurora /><div className="login"><img src={mark} alt="" style={{ width: 72, opacity: .8, animation: 'pageIn 1s ease infinite alternate' }} /></div></>;
   if (!user) return <><Aurora /><Login /></>;
@@ -43,6 +48,7 @@ export default function App() {
     page = !r ? <NotFound /> : r.status === 'draft' && parts[2] !== 'view' ? <Runner key={r.id} round={r} /> : <RoundView key={r.id} round={r} />;
   } else if (top === 'history') page = <History />;
   else if (top === 'reports') page = <Reports />;
+  else if (top === 'policies') page = <Policies />;
   else if (top === 'admin' && isAdmin) page = parts[1] === 'template' ? <TemplateEditor id={parts[2]} /> : <Admin tab={parts[1]} />;
   else if (top === 'account') page = <ChangePassword />;
   else page = <Home />;
@@ -52,6 +58,7 @@ export default function App() {
     { to: 'new', label: 'جولة جديدة', I: ClipboardCheck },
     { to: 'history', label: 'سجل الجولات', I: HistoryIcon },
     { to: 'reports', label: 'التقارير', I: ChartColumn },
+    { to: 'policies', label: 'السياسات', I: Library },
     ...(isAdmin ? [{ to: 'admin', label: 'الإدارة', I: Settings }] : []),
   ];
   const on = (to) => (to === '' ? top === '' : top === to || (to === 'history' && top === 'round'));
@@ -80,6 +87,7 @@ export default function App() {
             <img src={mark} alt="" />
             <div><b>جولات مكافحة العدوى</b><small>{settings.hospitalAr}</small></div>
             <span className="sp" />
+            {isAdmin && <a href="#/admin" className={`btn ghost icon sm ${on('admin') ? 'on' : ''}`} aria-label="الإدارة"><Settings /></a>}
             <a href="#/account" className="avatar" style={{ width: 34, height: 34, fontSize: 12, textDecoration: 'none' }}>{initials(user.name)}</a>
           </header>
           {mode === 'server' && !online && <div className="offline glass"><CloudOff size={18} /><span>لا يوجد اتصال بالخادم — تُحفظ الجولات على هذا الجهاز وتُرسل تلقائياً عند عودة الاتصال.</span></div>}
@@ -90,10 +98,8 @@ export default function App() {
           <a href="#/" className={on('') ? 'on' : ''}><House />الرئيسية</a>
           <a href="#/history" className={on('history') ? 'on' : ''}><HistoryIcon />السجل</a>
           <a href="#/new" className="fab" aria-label="جولة جديدة"><Plus /></a>
+          <a href="#/policies" className={on('policies') ? 'on' : ''}><Library />السياسات</a>
           <a href="#/reports" className={on('reports') ? 'on' : ''}><ChartColumn />التقارير</a>
-          {isAdmin
-            ? <a href="#/admin" className={on('admin') ? 'on' : ''}><Settings />الإدارة</a>
-            : <a href="#/account" className={on('account') ? 'on' : ''}><Settings />حسابي</a>}
         </nav>
       </div>
     </>
