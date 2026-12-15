@@ -678,3 +678,48 @@ h2.sec small { font-weight: 400; color: var(--ink-3); font-size: 13px; }
   .poster .pfoot span { color: #8390AD; font-size: 11pt; }
 }
 @media print { .scrim, .viewer, .toasts { display: none !important; } }
+
+/* per-QR policies */
+.pfilters.one { grid-template-columns: minmax(0, 1fr); }
+.qrrow { width: 100%; text-align: start; cursor: pointer; border-radius: 14px; transition: background .2s; }
+.qrrow:hover { background: rgba(255,255,255,.7); }
+.qrrow .grow b { display: block; font-size: 14.5px; }
+.qrrow .grow small { color: var(--ink-3); font-size: 12.5px; }
+.qrrow .go { color: var(--ink-3); flex: none; }
+.qri { width: 40px; height: 40px; flex: none; border-radius: 13px; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, var(--sky), var(--deep)); }
+.qri svg { width: 19px; height: 19px; }
+.qred { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.qred .mf { align-items: center; }
+.qred .mf .grow { flex: 1; min-width: 140px; }
+.qrmodes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.qrmodes button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border-radius: 16px; font-weight: 700; font-size: 13px; color: var(--ink-2); min-width: 0; white-space: normal; text-align: center; line-height: 1.35;
+  background: rgba(255,255,255,.6); border: 1.5px solid var(--line-2); transition: box-shadow .2s; }
+.qrmodes button svg { width: 22px; height: 22px; }
+.qrmodes button.on { color: var(--deep); background: rgba(43,170,226,.12); border-color: rgba(43,170,226,.55); box-shadow: 0 8px 18px -12px rgba(7,81,160,.6); }
+.qrchk { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+.qrchk input { width: 17px; height: 17px; accent-color: var(--blue); }
+.qrpick { display: grid; gap: 4px; max-height: 300px; overflow: auto; padding: 4px; border-radius: 16px; background: rgba(40,58,131,.04); margin-top: 8px; }
+.qrpick button { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; text-align: start; }
+.qrpick button:hover { background: rgba(255,255,255,.75); }
+.qrpick button.on { background: rgba(43,170,226,.12); }
+.qrpick .box { width: 22px; height: 22px; flex: none; border-radius: 7px; border: 1.5px solid var(--line-2); background: #fff; display: grid; place-items: center; color: #fff; }
+.qrpick button.on .box { background: var(--blue); border-color: var(--blue); }
+.qrpick .box svg { width: 15px; height: 15px; stroke-width: 3; }
+.qrpick .grow { flex: 1; min-width: 0; }
+.qrpick b { display: block; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrpick small { font-size: 11.5px; color: var(--ink-3); }
+
+/* a single policy opened straight from its QR */
+.ppage { display: grid; gap: 14px; }
+.ppage-head { padding: 20px; border-radius: var(--r-xl); }
+.ppage-head .pmeta { display: flex; gap: 6px; flex-wrap: wrap; }
+.ppage-head h1 { margin: 8px 0 14px; font-size: 24px; line-height: 1.4; color: var(--navy); }
+.ppage-file { display: grid; gap: 10px; }
+.ppage-bar { display: flex; align-items: center; gap: 8px; padding: 0 4px; color: var(--deep); }
+.ppage-bar b { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.ppage-bar a.btn { text-decoration: none; color: var(--ink); }
+.ppage-file .vmsg { justify-self: center; }
+.ppage-file .vimg { width: 100%; max-height: none; }
+.vpdf.tall { height: 82vh; }
+@media (max-width: 640px) { .ppage-head h1 { font-size: 20px; } .ppage-head { padding: 16px; } }
+@media (max-width: 400px) { .qrmodes { gap: 6px; } .qrmodes button { padding: 10px 4px; font-size: 12px; } }
