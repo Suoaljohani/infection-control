@@ -105,13 +105,25 @@ const nowISO = () => new Date().toISOString();
 const MAX_PARTS = 12; // ≈ 27 MB per file
 const newToken = () => crypto.randomBytes(18).toString('base64url');
 const safeEq = (x, y) => { const a1 = Buffer.from(String(x)); const b1 = Buffer.from(String(y)); return a1.length === b1.length && crypto.timingSafeEqual(a1, b1); };
-async function policyShare() {
-  const [row] = await q(`select value from kv where key = 'policy_share'`);
-  if (row?.value?.token) return { token: row.value.token, enabled: row.value.enabled !== false };
-  const v = { token: newToken(), enabled: true };
-  await q(`insert into kv(key, value) values ('policy_share', $1) on conflict (key) do nothing`, [JSON.stringify(v)]);
-  const [again] = await q(`select value from kv where key = 'policy_share'`);
+// Each QR code is its own entry with its own link token, showing only its policies:
+//   mode 'pick' — the chosen policies · 'dept' — one department's (+ general ones) · 'all' — every policy
+async function qrList() {
+  const [row] = await q(`select value from kv where key = 'policy_qrs'`);
+  if (Array.isArray(row?.value)) return row.value;
+  // first use: keep the earlier single "all policies" link working
+  const [old] = await q(`select value from kv where key = 'policy_share'`);
+  const list = old?.value?.token ? [{ id: newId('qr'), token: old.value.token, name: 'جميع السياسات', mode: 'all', enabled: old.value.enabled !== false, createdAt: nowISO() }] : [];
+  await q(`insert into kv(key, value) values ('policy_qrs', $1) on conflict (key) do nothing`, [JSON.stringify(list)]);
+  const [again] = await q(`select value from kv where key = 'policy_qrs'`);
   return again.value;
+}
+const saveQrs = (list, by) => q(`insert into kv(key, value, updated_at, updated_by) values ('policy_qrs', $1, now(), $2)
+  on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`, [JSON.stringify(list), by]);
+function qrAllows(qr, p) {
+  if (qr.mode === 'all') return true;
+  const deps = p.departments || [];
+  if (qr.mode === 'dept') return deps.includes(qr.dep) || (qr.includeGeneral !== false && !deps.length);
+  return (qr.policyIds || []).includes(p.id);
 }
 // what the QR page may see: no account ids
 const publicPolicy = (p) => ({ id: p.id, code: p.code, title: p.title, category: p.category, departments: p.departments, version: p.version,
@@ -208,16 +220,22 @@ async function route_(req, res, method, parts, url) {
 
   // ─ policies, read-only through the QR link (no account) ─
   if (a === 'public' && b === 'policies' && method === 'GET') {
-    const share = await policyShare();
     const k = String(url.searchParams.get('k') || '');
-    if (!share.enabled || !safeEq(k, share.token)) throw new HttpError(404, 'رابط السياسات غير صالح أو تم إيقافه. اطلب الباركود الجديد من مكافحة العدوى');
+    const qr = (await qrList()).find((x) => safeEq(k, x.token));
+    if (!qr || qr.enabled === false) throw new HttpError(404, 'رابط السياسات غير صالح أو تم إيقافه. اطلب الباركود الجديد من مكافحة العدوى');
     const [, , id, what, seq] = parts;
-    if (id && what === 'file') return sendPolicyChunk(res, id, seq, 'public, max-age=86400');
+    if (id && what === 'file') {
+      const [row] = await q('select data from policies where id = $1', [id]);
+      if (!row || !qrAllows(qr, row.data)) throw new HttpError(404, 'الملف غير موجود');
+      return sendPolicyChunk(res, id, seq, 'public, max-age=86400');
+    }
     if (id) throw new HttpError(404, 'غير موجود');
-    const [pols, kv] = await Promise.all([q('select data from policies order by updated_at desc'), q(`select key, value from kv where key in ('settings', 'departments')`)]);
+    const [all, kv] = await Promise.all([q('select data from policies order by updated_at desc'), q(`select key, value from kv where key in ('settings', 'departments')`)]);
+    const pols = all.filter((x) => qrAllows(qr, x.data));
     const kvm = Object.fromEntries(kv.map((x) => [x.key, x.value]));
     const s = { ...DEFAULT_SETTINGS, ...(kvm.settings || {}) };
     return {
+      qr: { name: qr.name, mode: qr.mode, dep: qr.dep || '' },
       settings: { hospitalAr: s.hospitalAr, hospitalEn: s.hospitalEn, deptAr: s.deptAr, clusterAr: s.clusterAr },
       departments: (kvm.departments || []).map((d) => ({ id: d.id, name: d.name })),
       policies: pols.map((x) => publicPolicy(x.data)),
@@ -288,17 +306,29 @@ async function route_(req, res, method, parts, url) {
     return { imported: n };
   }
 
-  if (a === 'policy-share') {
+  if (a === 'policy-qrs') {
     needAdmin();
-    if (method === 'GET') return policyShare();
-    if (method === 'POST') {
-      const d = await readBody(req);
-      const cur = await policyShare();
-      const next = { token: d.rotate ? newToken() : cur.token, enabled: d.enabled === undefined ? cur.enabled : !!d.enabled };
-      await q(`insert into kv(key, value, updated_at, updated_by) values ('policy_share', $1, now(), $2)
-        on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`, [JSON.stringify(next), me.id]);
-      return next;
+    const list = await qrList();
+    if (method === 'GET' && !b) return { qrs: list };
+    const cur = list.find((x) => x.id === b);
+    if (method === 'PUT' && b) {
+      const { qr: d = {}, rotate } = await readBody(req);
+      const mode = ['pick', 'dept', 'all'].includes(d.mode) ? d.mode : 'pick';
+      const name = str(d.name, 120);
+      if (!name) throw new HttpError(400, 'أدخل اسماً للباركود');
+      const policyIds = Array.isArray(d.policyIds) ? [...new Set(d.policyIds.map((x) => str(x, 60)).filter(Boolean))].slice(0, 500) : [];
+      if (mode === 'pick' && !policyIds.length) throw new HttpError(400, 'اختر سياسة واحدة على الأقل');
+      if (mode === 'dept' && !str(d.dep, 40)) throw new HttpError(400, 'اختر القسم');
+      const next = {
+        id: b, token: !cur || rotate ? newToken() : cur.token, name, mode,
+        dep: mode === 'dept' ? str(d.dep, 40) : '', includeGeneral: d.includeGeneral !== false,
+        policyIds: mode === 'pick' ? policyIds : [], enabled: d.enabled === undefined ? cur?.enabled !== false : !!d.enabled,
+        createdAt: cur?.createdAt || nowISO(), updatedAt: nowISO(),
+      };
+      await saveQrs(cur ? list.map((x) => (x.id === b ? next : x)) : [...list, next], me.id);
+      return { qr: next };
     }
+    if (method === 'DELETE' && b) { await saveQrs(list.filter((x) => x.id !== b), me.id); return { ok: true }; }
   }
 
   if (a === 'policies' && b) {
